@@ -296,7 +296,11 @@ pub(crate) fn allow_insecure(opts: &ConnectOptions) -> bool {
 
 /// The pinned security type, if the profile names one this build knows.
 pub(crate) fn security_pref(opts: &ConnectOptions) -> Option<SecurityType> {
-    SecurityType::parse_pref(vnc_opts(opts).security_pref.as_deref())
+    let vnc = vnc_opts(opts);
+    if vnc.protected() {
+        return Some(SecurityType::VeNCrypt);
+    }
+    SecurityType::parse_pref(vnc.security_pref.as_deref())
 }
 
 /// Pick the strongest mutually-supported security type (PRD/10 §2).
@@ -318,6 +322,9 @@ pub fn select_security_type(offered: &[u8], opts: &ConnectOptions) -> Result<Sec
     // An explicit user choice is honoured exactly, or not at all.
     if let Some(pref) = security_pref(opts) {
         if !types.contains(&pref) {
+            if vnc_opts(opts).protected() {
+                return Err(VncError::Tls("protected VNC requires VeNCrypt security".into()));
+            }
             return Err(VncError::NoSupportedSecurityType(offered.to_vec()));
         }
         if !is_supported(pref) {

@@ -147,7 +147,7 @@ export function draftFromHost(h: HostProfile | null, prefill?: Partial<HostDraft
     osHint: h?.osHint ?? prefill?.osHint ?? "unknown",
     password: "",
     hasPassword: h?.hasPassword ?? false,
-    securityPref: h?.securityPref ?? null,
+    securityPref: h ? h.securityPref : protocol === "vnc" ? "protected" : null,
     qualityPref: h?.qualityPref ?? "auto",
     scalingMode: h?.scalingMode ?? "aspect-fit",
     keyboardMode: h?.keyboardMode ?? "auto",
@@ -767,14 +767,15 @@ export function HostDialog({
                     {/* RFB security types are VNC's own negotiation; RDP's
                         equivalent is the Security disclosure below. */}
                     {caps.rfbSecurity ? (
-                      <Field label="Security type" hint="Auto negotiates the strongest supported">
+                      <Field label="Security type" hint="Protected requires an authenticated TLS 1.3 server and a hybrid key exchange.">
                         <Select
                           value={d.securityPref ?? "auto"}
                           onChange={(e) =>
                             set({ securityPref: e.target.value === "auto" ? null : e.target.value })
                           }
                         >
-                          <option value="auto">Auto</option>
+                          <option value="protected">Protected (hybrid TLS + account)</option>
+                          <option value="auto">Compatibility (automatic)</option>
                           <option value="vencrypt-x509">VeNCrypt (TLS + X.509)</option>
                           <option value="ra2">RSA-AES (RA2)</option>
                           <option value="apple-srp-rsa">Apple Screen Sharing (encrypted)</option>

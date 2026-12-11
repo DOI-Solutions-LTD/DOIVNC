@@ -69,6 +69,7 @@ export function vncTakesUsername(securityPref: string | null, osHint: OsHint): b
     case "apple-dh":
     case "apple-srp-rsa":
     case "apple-srp":
+    case "protected":
     case "vencrypt-x509":
     case "ra2":
       return true;

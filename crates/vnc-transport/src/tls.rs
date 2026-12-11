@@ -84,6 +84,8 @@ pub enum TlsBackend {
     /// rustls, TLS 1.2 and 1.3. The only value when `legacy-tls` is off.
     #[default]
     Modern,
+    /// TLS 1.3 with hybrid key exchange, AES-256 and an authenticated peer.
+    Protected,
     /// Vendored OpenSSL, TLS 1.0 through 1.2. Requires the `legacy-tls`
     /// feature; without it this variant does not exist, so a build that cannot
     /// speak TLS 1.0 also cannot be asked to.
@@ -183,7 +185,9 @@ pub async fn upgrade_with_identity<S: Stream + 'static>(
     backend: TlsBackend,
 ) -> Result<TlsUpgrade> {
     match backend {
-        TlsBackend::Modern => upgrade_rustls(stream, server_name, pin).await,
+        TlsBackend::Modern | TlsBackend::Protected => {
+            upgrade_rustls(stream, server_name, pin, backend).await
+        }
         #[cfg(feature = "legacy-tls")]
         TlsBackend::Legacy => {
             crate::tls_legacy::upgrade_with_identity(stream, server_name, pin).await
@@ -195,13 +199,22 @@ async fn upgrade_rustls<S: Stream + 'static>(
     stream: S,
     server_name: &str,
     pin: Option<&str>,
+    backend: TlsBackend,
 ) -> Result<TlsUpgrade> {
-    let provider = ensure_provider();
-
-    let verifier = Arc::new(TofuVerifier::new(provider.clone(), pin)?);
+    let protected = backend == TlsBackend::Protected;
+    let (provider, versions) = if protected {
+        use rustls::crypto::aws_lc_rs::{cipher_suite, default_provider, kx_group};
+        let mut provider = default_provider();
+        provider.kx_groups = vec![kx_group::X25519MLKEM768];
+        provider.cipher_suites = vec![cipher_suite::TLS13_AES_256_GCM_SHA384];
+        (Arc::new(provider), &[&rustls::version::TLS13][..])
+    } else {
+        (ensure_provider(), rustls::DEFAULT_VERSIONS)
+    };
+    let verifier = Arc::new(TofuVerifier::new(provider.clone(), pin, protected)?);
 
     let mut config = ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
+        .with_protocol_versions(versions)
         .map_err(|e| TransportError::Tls(e.to_string()))?
         .dangerous()
         .with_custom_certificate_verifier(verifier.clone())
@@ -248,7 +261,14 @@ async fn upgrade_rustls<S: Stream + 'static>(
         .map(<[u8]>::to_vec)
         .unwrap_or_default();
 
-    tracing::debug!(?decision, "tls handshake complete");
+    let negotiated = tls.get_ref().1;
+    tracing::info!(
+        ?backend,
+        version = ?negotiated.protocol_version(),
+        group = ?negotiated.negotiated_key_exchange_group().map(|g| g.name()),
+        cipher = ?negotiated.negotiated_cipher_suite().map(|s| s.suite()),
+        "TLS peer handshake completed"
+    );
     Ok(TlsUpgrade {
         stream: Box::pin(tls) as BoxedStream,
         decision,
@@ -268,6 +288,7 @@ struct TofuVerifier {
     provider: Arc<CryptoProvider>,
     /// Normalised (hex, uppercase, no separators) expected fingerprint.
     pin: Option<String>,
+    protected: bool,
     decision: Mutex<Option<TrustDecision>>,
     /// The leaf certificate DER, filled beside the decision so the two cannot
     /// describe different handshakes (PRDRDP/03 §4.7.6).
@@ -275,7 +296,7 @@ struct TofuVerifier {
 }
 
 impl TofuVerifier {
-    fn new(provider: Arc<CryptoProvider>, pin: Option<&str>) -> Result<Self> {
+    fn new(provider: Arc<CryptoProvider>, pin: Option<&str>, protected: bool) -> Result<Self> {
         let mut roots = RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
 
@@ -283,12 +304,23 @@ impl TofuVerifier {
             .build()
             .map_err(|e| TransportError::Tls(e.to_string()))?;
 
-        let pin = pin.map(normalize_fingerprint).filter(|p| !p.is_empty());
+        let pin = pin.map(normalize_fingerprint);
+        if protected
+            && pin
+                .as_ref()
+                .is_some_and(|p| p.len() != 64 || !p.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return Err(TransportError::Tls(
+                "invalid stored SHA-256 peer fingerprint".into(),
+            ));
+        }
+        let pin = pin.filter(|p| !p.is_empty());
 
         Ok(Self {
             webpki,
             provider,
             pin,
+            protected,
             decision: Mutex::new(None),
             certificate: Mutex::new(None),
         })
@@ -332,7 +364,7 @@ impl ServerCertVerifier for TofuVerifier {
             .webpki
             .verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now)
             .is_ok();
-        if ca_ok {
+        if ca_ok && (!self.protected || self.pin.is_none()) {
             self.record(TrustDecision::VerifiedByCa);
             return Ok(ServerCertVerified::assertion());
         }
@@ -354,6 +386,9 @@ impl ServerCertVerifier for TofuVerifier {
                     "server certificate does not match the pinned fingerprint".into(),
                 ))
             }
+            None if self.protected => Err(rustls::Error::General(
+                "protected connection requires a CA-verified certificate or a provisioned public-key pin".into(),
+            )),
             // 5. First contact: accept the connection but tell the caller it is
             // unverified so the UI can prompt before any traffic flows.
             None => {
@@ -420,8 +455,11 @@ mod tests {
     #[test]
     fn verifier_builds_with_and_without_pin() {
         let p = ensure_provider();
-        assert!(TofuVerifier::new(p.clone(), None).unwrap().pin.is_none());
-        let v = TofuVerifier::new(p, Some("de:ad:be:ef")).unwrap();
+        assert!(TofuVerifier::new(p.clone(), None, false)
+            .unwrap()
+            .pin
+            .is_none());
+        let v = TofuVerifier::new(p, Some("de:ad:be:ef"), false).unwrap();
         assert_eq!(v.pin.as_deref(), Some("DEADBEEF"));
         assert!(v.decision().is_none());
     }

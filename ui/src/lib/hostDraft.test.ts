@@ -65,6 +65,7 @@ describe("vncTakesUsername", () => {
   });
 
   it("asks for one with the VeNCrypt and RA2 types that may sign in with a name", () => {
+    expect(vncTakesUsername("protected", "linux")).toBe(true);
     expect(vncTakesUsername("vencrypt-x509", "linux")).toBe(true);
     expect(vncTakesUsername("ra2", "unknown")).toBe(true);
   });

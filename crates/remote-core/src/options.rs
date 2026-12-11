@@ -215,6 +215,16 @@ pub struct VncOptions {
     pub allow_insecure: bool,
 }
 
+impl VncOptions {
+    pub const PROTECTED: &'static str = "protected";
+
+    pub fn protected(&self) -> bool {
+        self.security_pref
+            .as_deref()
+            .is_some_and(|pref| pref.trim().eq_ignore_ascii_case(Self::PROTECTED))
+    }
+}
+
 impl Default for VncOptions {
     fn default() -> Self {
         Self {

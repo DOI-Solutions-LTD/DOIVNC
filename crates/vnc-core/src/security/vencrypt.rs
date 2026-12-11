@@ -176,12 +176,21 @@ const ANON_TLS_MESSAGE: &str = "anonymous TLS (VeNCrypt TLS* subtypes) is not su
 /// the password on the wire in the clear.
 pub fn select_subtype(
     offered: &[VeNCryptSubtype],
-    _opts: &ConnectOptions,
+    opts: &ConnectOptions,
 ) -> Result<VeNCryptSubtype> {
     if offered.is_empty() {
         return Err(VncError::Protocol(
             "server offered no VeNCrypt subtypes".into(),
         ));
+    }
+
+    if super::vnc_opts(opts).protected() {
+        return offered
+            .contains(&VeNCryptSubtype::X509Plain)
+            .then_some(VeNCryptSubtype::X509Plain)
+            .ok_or_else(|| {
+                VncError::Tls("protected VNC requires X509Plain account authentication".into())
+            });
     }
 
     let mut ranked: Vec<VeNCryptSubtype> = offered.to_vec();
@@ -311,12 +320,19 @@ pub(crate) async fn handshake(
         // Only the TLS pin is offered to the verifier. An RA2 pin for the same
         // endpoint describes a different key entirely, and comparing it here
         // would abort an honest connection as a forged one.
-        let (upgraded, decision) = vnc_transport::tls::upgrade(
+        let backend = if super::vnc_opts(opts).protected() {
+            vnc_transport::TlsBackend::Protected
+        } else {
+            vnc_transport::TlsBackend::Modern
+        };
+        let upgraded = vnc_transport::tls::upgrade_with_identity(
             stream,
             &opts.host,
             opts.cert_pins.for_scheme(PinScheme::Tls),
+            backend,
         )
         .await?;
+        let decision = upgraded.decision;
         match &decision {
             TrustDecision::VerifiedByCa => tracing::info!("server certificate verified by CA"),
             TrustDecision::PinnedMatch => tracing::info!("server certificate matches stored pin"),
@@ -332,7 +348,7 @@ pub(crate) async fn handshake(
             scheme: PinScheme::Tls,
             decision,
         });
-        stream = upgraded;
+        stream = upgraded.stream;
     }
 
     // --- inner authentication ---------------------------------------------
