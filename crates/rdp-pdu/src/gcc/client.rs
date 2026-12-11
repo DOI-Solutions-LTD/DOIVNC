@@ -231,7 +231,6 @@ impl Default for ClientCoreData {
                     | early_capability_flags::SUPPORT_STATUSINFO_PDU
                     | early_capability_flags::VALID_CONNECTION_TYPE
                     | early_capability_flags::SUPPORT_MONITOR_LAYOUT_PDU
-                    | early_capability_flags::SUPPORT_NETCHAR_AUTODETECT
                     | early_capability_flags::SUPPORT_DYNAMIC_TIME_ZONE
                     | early_capability_flags::SUPPORT_HEARTBEAT_PDU,
             ),

@@ -43,6 +43,11 @@ async fn main() {
     println!("connecting to {host}:{port} as {user}");
 
     let mut options = ConnectOptions::rdp(&host, port);
+    options.protected = std::env::var("RDP_PROFILE").as_deref() == Ok("protected");
+    options.cert_pins.set(
+        remote_core::PinScheme::RdpTls,
+        std::env::var("RDP_CERT_PIN").ok(),
+    );
     // `RDP_LICENSE_DIR=some/folder` keeps the client access licences an RD
     // licence server issues there, the way the viewer keeps them in its data
     // folder, so a second run presents the licence the first one was given.

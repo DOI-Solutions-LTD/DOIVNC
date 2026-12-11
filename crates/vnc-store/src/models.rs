@@ -93,6 +93,17 @@ pub struct HostProfile {
 }
 
 impl HostProfile {
+    /// Unsaved quick connections use the protected policy. Older saved NULL preferences are compatibility.
+    pub fn connection_is_protected(profile: Option<&Self>) -> bool {
+        profile.is_none_or(Self::protected)
+    }
+
+    pub fn protected(&self) -> bool {
+        self.security_pref
+            .as_deref()
+            .is_some_and(|p| p.trim().eq_ignore_ascii_case("protected"))
+    }
+
     /// A blank profile for `protocol`, carrying that protocol's default port.
     ///
     /// The port lives on [`ProtocolKind`] rather than here (PRDRDP/00 R8):
@@ -101,6 +112,7 @@ impl HostProfile {
         Self {
             protocol: protocol.as_str().to_string(),
             port: protocol.default_port(),
+            security_pref: (protocol != ProtocolKind::Boundary).then(|| "protected".into()),
             ..Default::default()
         }
     }
@@ -126,7 +138,7 @@ impl Default for HostProfile {
             group_id: None,
             os_hint: None,
             server_hint: None,
-            security_pref: None,
+            security_pref: Some("protected".into()),
             quality_pref: "auto".to_string(),
             color_depth: None,
             scaling_mode: "fit".to_string(),
@@ -467,6 +479,18 @@ impl std::fmt::Debug for StoredCredentials {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quick_and_new_remote_profiles_are_protected_and_historical_preferences_survive() {
+        assert!(HostProfile::connection_is_protected(None));
+        for kind in [ProtocolKind::Vnc, ProtocolKind::Rdp, ProtocolKind::Ssh] {
+            let mut profile = HostProfile::for_protocol(kind);
+            assert!(HostProfile::connection_is_protected(Some(&profile)));
+            profile.security_pref = None;
+            assert!(!HostProfile::connection_is_protected(Some(&profile)));
+        }
+        assert!(!HostProfile::for_protocol(ProtocolKind::Boundary).protected());
+    }
 
     #[test]
     fn default_profile_is_sensible() {

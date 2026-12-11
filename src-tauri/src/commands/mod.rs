@@ -15,6 +15,22 @@ pub mod session;
 pub mod ssh;
 pub mod support;
 
+pub(crate) async fn protected_profile(
+    app: &tauri::AppHandle,
+    id: Option<&str>,
+) -> Result<bool, String> {
+    use tauri::Manager;
+    let Some(id) = id else {
+        return Ok(vnc_store::HostProfile::connection_is_protected(None));
+    };
+    let id = id.to_owned();
+    let store = app.state::<crate::state::AppState>().store.clone();
+    blocking(move || store.get_host(&id))
+        .await?
+        .map(|profile| profile.protected())
+        .ok_or_else(|| "The saved connection profile no longer exists.".into())
+}
+
 /// Run a blocking storage/keychain closure off the async runtime and flatten
 /// both the join error and the inner error into a display `String`.
 pub(crate) async fn blocking<T, E, F>(f: F) -> Result<T, String>

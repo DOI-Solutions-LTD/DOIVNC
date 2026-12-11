@@ -56,6 +56,15 @@ describe("portWasTouched", () => {
   });
 });
 
+describe("protected profile defaults", () => {
+  it("requires protection for new remote hosts and preserves saved compatibility", () => {
+    for (const protocol of ["vnc", "rdp", "ssh"] as const) {
+      expect(draftFromHost(null, { protocol }).securityPref).toBe("protected");
+      expect(draftFromHost({ ...blankHostProfile(protocol), securityPref: null }).securityPref).toBeNull();
+    }
+  });
+});
+
 describe("vncTakesUsername", () => {
   it("asks for an account with Apple Screen Sharing, whatever the OS hint says", () => {
     expect(vncTakesUsername("apple-dh", "macos")).toBe(true);

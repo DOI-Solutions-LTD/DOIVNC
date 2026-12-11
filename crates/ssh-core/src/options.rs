@@ -182,6 +182,7 @@ impl SshTermOptions {
 
         let mut cfg = SshConfig::new(options.host.clone(), username);
         cfg.port = options.port;
+        cfg.protected = options.protected;
         cfg.auth = auth;
 
         let mut out = Self::new(cfg);

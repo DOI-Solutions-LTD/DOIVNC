@@ -639,6 +639,19 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_client_without_autodetect_responses_does_not_request_measurements() {
+        let flags = client_blocks(&opts(), SecurityProtocol::Hybrid)
+            .core
+            .unwrap()
+            .early_capability_flags
+            .unwrap_or(0);
+        assert_eq!(
+            flags & early_capability_flags::SUPPORT_NETCHAR_AUTODETECT,
+            0
+        );
+    }
+
     /// The graphics pipeline is asked for only when the options say so. With
     /// the flag clear no server opens the EGFX channel.
     #[test]

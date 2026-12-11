@@ -136,6 +136,8 @@ pub struct SshConfig {
     pub port: u16,
     pub username: String,
     pub auth: SshAuth,
+    #[serde(default)]
+    pub protected: bool,
     /// Connect + authenticate deadline, milliseconds.
     #[serde(default = "default_connect_timeout_ms")]
     pub connect_timeout_ms: u64,
@@ -157,6 +159,7 @@ impl SshConfig {
             port: DEFAULT_SSH_PORT,
             username: username.into(),
             auth: SshAuth::Agent,
+            protected: false,
             connect_timeout_ms: default_connect_timeout_ms(),
         }
     }

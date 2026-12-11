@@ -225,7 +225,18 @@ async fn connect_only(
         decision: decision.clone(),
     };
 
+    let mut preferred = russh::Preferred::default();
+    if cfg.protected {
+        preferred.kex = (&[
+            russh::kex::MLKEM768X25519_SHA256,
+            russh::kex::EXTENSION_SUPPORT_AS_CLIENT,
+            russh::kex::EXTENSION_OPENSSH_STRICT_KEX_AS_CLIENT,
+        ][..])
+            .into();
+        preferred.cipher = (&[russh::cipher::AES_256_GCM][..]).into();
+    }
     let ssh_config = Arc::new(russh::client::Config {
+        preferred,
         inactivity_timeout: keepalive.inactivity_timeout,
         keepalive_interval: keepalive.interval,
         keepalive_max: keepalive.max_missed as usize,
@@ -252,6 +263,11 @@ async fn connect_only(
             // A failed connect is usually a network problem, but if the
             // handler rejected the key we have a much better answer.
             return Err(match decision.lock().take() {
+                Some(HostKeyDecision::Unknown { .. }) if cfg.protected => Error::Connect {
+                    host: cfg.host.clone(),
+                    port: cfg.port,
+                    reason: "protected SSH requires a provisioned host key".into(),
+                },
                 Some(HostKeyDecision::Unknown {
                     key_type,
                     fingerprint,

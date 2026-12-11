@@ -184,7 +184,7 @@ pub fn select_subtype(
         ));
     }
 
-    if super::vnc_opts(opts).protected() {
+    if super::protected(opts) {
         return offered
             .contains(&VeNCryptSubtype::X509Plain)
             .then_some(VeNCryptSubtype::X509Plain)
@@ -320,7 +320,7 @@ pub(crate) async fn handshake(
         // Only the TLS pin is offered to the verifier. An RA2 pin for the same
         // endpoint describes a different key entirely, and comparing it here
         // would abort an honest connection as a forged one.
-        let backend = if super::vnc_opts(opts).protected() {
+        let backend = if super::protected(opts) {
             vnc_transport::TlsBackend::Protected
         } else {
             vnc_transport::TlsBackend::Modern

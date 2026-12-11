@@ -62,6 +62,8 @@ pub struct ConnectOptions {
     /// The protocol specific half. Its discriminant is the session's
     /// [`ProtocolKind`].
     pub protocol: ProtocolOptions,
+    /// Require the transport and peer-authentication policy of a protected profile.
+    pub protected: bool,
 }
 
 impl ConnectOptions {
@@ -99,6 +101,7 @@ impl ConnectOptions {
             connect_timeout: std::time::Duration::from_secs(15),
             reconnect: ReconnectPolicy::default(),
             protocol,
+            protected: false,
         }
     }
 

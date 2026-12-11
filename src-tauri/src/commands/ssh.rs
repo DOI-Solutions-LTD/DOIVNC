@@ -221,6 +221,7 @@ pub async fn ssh_list_wsl_distros(
         username,
         auth,
         connect_timeout_ms: 15_000,
+        protected: super::protected_profile(&app, config.profile_id.as_deref()).await?,
     };
 
     let handle = match ssh_transport::connect_and_authenticate_with(
@@ -285,6 +286,7 @@ pub async fn ssh_connect(
         username,
         auth,
         connect_timeout_ms: 15_000,
+        protected: super::protected_profile(&app, config.profile_id.as_deref()).await?,
     });
     options.terminal = TerminalOptions {
         cols: config.cols.unwrap_or(80),

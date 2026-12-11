@@ -1223,6 +1223,25 @@ pub async fn connect_session(
         _ => ConnectOptions::vnc(address, port),
     };
 
+    if profile_id.is_some() && profile.is_none() {
+        return Err("The saved connection profile no longer exists.".into());
+    }
+    options.protected = kind != ProtocolKind::Boundary
+        && vnc_store::HostProfile::connection_is_protected(profile.as_ref());
+    if options.protected
+        && profile.as_ref().is_some_and(|p| {
+            p.protocol != kind.as_str()
+                || !p
+                    .address
+                    .trim_end_matches('.')
+                    .eq_ignore_ascii_case(options.host.trim_end_matches('.'))
+                || p.port != options.port
+        })
+    {
+        return Err("A protected profile must use its saved protocol, address and port.".into());
+    }
+    tracing::info!(protocol = %kind, protected = options.protected, "connection profile selected");
+
     // Trust-on-first-use pins.
     //
     // `trust_certificate` writes to the (host, port, scheme)-keyed `cert_pins`

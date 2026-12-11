@@ -147,7 +147,7 @@ export function draftFromHost(h: HostProfile | null, prefill?: Partial<HostDraft
     osHint: h?.osHint ?? prefill?.osHint ?? "unknown",
     password: "",
     hasPassword: h?.hasPassword ?? false,
-    securityPref: h ? h.securityPref : protocol === "vnc" ? "protected" : null,
+    securityPref: h ? h.securityPref : protocol === "boundary" ? null : "protected",
     qualityPref: h?.qualityPref ?? "auto",
     scalingMode: h?.scalingMode ?? "aspect-fit",
     keyboardMode: h?.keyboardMode ?? "auto",
@@ -343,6 +343,7 @@ export function HostDialog({
     if (to === d.protocol) return;
     set({
       protocol: to,
+      securityPref: to === "boundary" ? null : "protected",
       port: portOnProtocolChange(d.protocol, to, d.port, d.portTouched === true),
       rdp: to === "rdp" ? (d.rdp ?? newRdpSettings()) : d.rdp,
       ssh: to === "ssh" ? (d.ssh ?? newSshSettings()) : d.ssh,
@@ -761,6 +762,22 @@ export function HostDialog({
                 terminal, so the whole block is gated on `caps.graphical`
                 rather than repeating that gate on every field inside it.
               */}
+              {!caps.rfbSecurity && (d.protocol === "rdp" || d.protocol === "ssh") ? (
+                <Field
+                  label="Connection security"
+                  hint={d.protocol === "rdp"
+                    ? "Protected requires direct hybrid TLS, a verified server and network-level authentication."
+                    : "Protected requires hybrid SSH and a provisioned host key."}
+                >
+                  <Select
+                    value={d.securityPref === "protected" ? "protected" : "compatibility"}
+                    onChange={(e) => set({ securityPref: e.target.value === "protected" ? "protected" : null })}
+                  >
+                    <option value="protected">Protected</option>
+                    <option value="compatibility">Compatibility</option>
+                  </Select>
+                </Field>
+              ) : null}
               {caps.graphical ? (
                 <>
                   <div className="grid grid-cols-2 gap-3">

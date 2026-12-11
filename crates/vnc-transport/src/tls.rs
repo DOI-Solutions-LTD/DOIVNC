@@ -387,7 +387,7 @@ impl ServerCertVerifier for TofuVerifier {
                 ))
             }
             None if self.protected => Err(rustls::Error::General(
-                "protected connection requires a CA-verified certificate or a provisioned public-key pin".into(),
+                "protected connection requires a CA-verified certificate or a provisioned SHA-256 SubjectPublicKeyInfo pin".into(),
             )),
             // 5. First contact: accept the connection but tell the caller it is
             // unverified so the UI can prompt before any traffic flows.

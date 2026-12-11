@@ -60,6 +60,10 @@ pub enum OptionsError {
     #[error("the RD Gateway has no host name")]
     NoGatewayHost,
 
+    /// A saved setting would weaken the protected transport or its peer authentication.
+    #[error("protected RDP requires direct TLS 1.3 and mandatory network-level authentication")]
+    ProtectedPolicy,
+
     /// A phase 3 feature the profile asked for. Rejecting it with a message
     /// is the alternative to silently making a direct connection the user did
     /// not ask for.
@@ -131,6 +135,8 @@ pub struct ResolvedOptions {
     /// Whether this host may use the TLS 1.0 and 1.1 backend (R55). Never a
     /// request, only permission.
     pub legacy_tls: bool,
+    /// Require the authenticated hybrid TLS policy on every connection attempt.
+    pub protected: bool,
     /// Whether the X.224 Connection Request carries the `mstshash` cookie
     /// (PRDRDP/00 R29, off by default: it leaks the username in cleartext
     /// ahead of the TLS upgrade).
@@ -188,6 +194,11 @@ impl ResolvedOptions {
         rdp: &RdpOptions,
         warnings: &mut Vec<String>,
     ) -> Result<Self, OptionsError> {
+        if options.protected
+            && (rdp.legacy_tls || rdp.gateway.is_some() || rdp.nla != NlaPolicy::Required)
+        {
+            return Err(OptionsError::ProtectedPolicy);
+        }
         let host = options.host.trim();
         if host.is_empty() {
             return Err(OptionsError::NoHost);
@@ -322,7 +333,8 @@ impl ResolvedOptions {
             scale_factor,
             nla: rdp.nla,
             legacy_tls: rdp.legacy_tls,
-            send_mstshash_cookie: rdp.send_mstshash_cookie,
+            protected: options.protected,
+            send_mstshash_cookie: !options.protected && rdp.send_mstshash_cookie,
             graphics_pipeline: rdp.graphics_pipeline,
             avc420: rdp.graphics_pipeline && rdp.codecs.avc420,
             channels,
@@ -406,6 +418,34 @@ mod tests {
             .expect("built with ConnectOptions::rdp")
             .clone();
         (opts, rdp)
+    }
+
+    #[test]
+    fn protected_rdp_rejects_incompatible_transport_and_logon_settings() {
+        let (mut opts, mut rdp) = options();
+        opts.protected = true;
+        assert!(
+            ResolvedOptions::resolve(&opts, &rdp, &mut Vec::new())
+                .unwrap()
+                .protected
+        );
+        rdp.nla = NlaPolicy::AllowFallback;
+        assert_eq!(
+            ResolvedOptions::resolve(&opts, &rdp, &mut Vec::new()).unwrap_err(),
+            OptionsError::ProtectedPolicy
+        );
+        rdp.nla = NlaPolicy::Required;
+        rdp.legacy_tls = true;
+        assert_eq!(
+            ResolvedOptions::resolve(&opts, &rdp, &mut Vec::new()).unwrap_err(),
+            OptionsError::ProtectedPolicy
+        );
+        rdp.legacy_tls = false;
+        rdp.gateway = Some(Default::default());
+        assert_eq!(
+            ResolvedOptions::resolve(&opts, &rdp, &mut Vec::new()).unwrap_err(),
+            OptionsError::ProtectedPolicy
+        );
     }
 
     #[test]

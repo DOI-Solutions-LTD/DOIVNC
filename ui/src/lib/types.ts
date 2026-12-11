@@ -161,7 +161,7 @@ export function blankHostProfile(protocol: ProtocolKind = "vnc"): HostProfile {
     groupId: null,
     osHint: "unknown",
     serverHint: null,
-    securityPref: null,
+    securityPref: protocol === "boundary" ? null : "protected",
     qualityPref: "auto",
     colorDepth: null,
     scalingMode: "fit",

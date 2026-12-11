@@ -291,9 +291,13 @@ pub async fn files_connect(
 ) -> Result<ConnectOutcome, String> {
     crate::windows::validate_session_id(&session_id)?;
 
+    let protected = super::protected_profile(&app, config.profile_id.as_deref()).await?;
     // Already connected to the same endpoint: reuse it, don't stack sidecars.
     if let Ok(existing) = state.entry(&session_id) {
-        if existing.sftp.host() == config.host && existing.sftp.port() == config.port {
+        if existing.sftp.host() == config.host
+            && existing.sftp.port() == config.port
+            && (!protected || existing.sftp.protected())
+        {
             return Ok(ConnectOutcome::Connected {
                 host: existing.sftp.host().to_string(),
                 port: existing.sftp.port(),
@@ -325,6 +329,7 @@ pub async fn files_connect(
             username,
             auth,
             connect_timeout_ms: 15_000,
+            protected,
         },
         default_remote_dir: config.default_remote_dir.clone(),
         conflict: config.conflict,
@@ -908,15 +913,12 @@ async fn agent_sidecar(app: &AppHandle, session_id: &str) -> Result<Arc<FilesEnt
     // One sidecar per session and not one per party: a second SSH connection
     // to the same machine would be a second host-key check, a second
     // authentication and a second thing to close, all to reach the same disk.
-    if let Ok(existing) = state.entry(session_id) {
-        return Ok(existing);
-    }
 
     // The endpoint comes from the SESSION and never from the agent. That is
     // `00 R19` on this path: an agent names a machine it is already attached
     // to and the shell decides which address, which port and which credential
     // that means, exactly as `limb.open` refuses an arbitrary address.
-    let (address, port, profile_id, window_label, ssh_settings) = {
+    let (address, port, profile_id, parent_profile, window_label, ssh_settings) = {
         let app_state = app
             .try_state::<crate::state::AppState>()
             .ok_or_else(|| FileRefusal::unavailable("this build has no session registry"))?;
@@ -978,11 +980,24 @@ async fn agent_sidecar(app: &AppHandle, session_id: &str) -> Result<Arc<FilesEnt
             entry.address.clone(),
             port,
             profile_id,
+            entry.profile_id.clone(),
             entry.window_label.clone(),
             ssh_settings,
         )
     };
 
+    let protected = super::protected_profile(app, profile_id.as_deref())
+        .await
+        .map_err(FileRefusal::unavailable)?
+        || super::protected_profile(app, parent_profile.as_deref())
+            .await
+            .map_err(FileRefusal::unavailable)?;
+    if let Ok(existing) = state.entry(session_id) {
+        if !protected || existing.sftp.protected() {
+            return Ok(existing);
+        }
+        disconnect_entry(&state, session_id).await;
+    }
     let (auth_kind, key_path) = sidecar_sign_in(ssh_settings.as_deref());
     let auth = build_auth(app, auth_kind, key_path.as_deref(), profile_id.as_deref())
         .await
@@ -1000,6 +1015,7 @@ async fn agent_sidecar(app: &AppHandle, session_id: &str) -> Result<Arc<FilesEnt
             username,
             auth,
             connect_timeout_ms: 15_000,
+            protected,
         },
         default_remote_dir: None,
         conflict: vnc_files::ConflictPolicy::Overwrite,

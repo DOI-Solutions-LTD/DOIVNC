@@ -42,12 +42,14 @@ async fn running_vnc_session() {
         .unwrap()
         .parse::<u16>()
         .unwrap();
+    let reconnect_marker = std::env::var_os("DVV_RECONNECT_MARKER");
     let mut opts = options(port);
     opts.vnc_mut().security_pref = Some(std::env::var("DVV_TEST_PROFILE").unwrap());
-    opts.reconnect.enabled = false;
+    opts.reconnect.enabled = reconnect_marker.is_some();
     opts.cert_pins
         .set(PinScheme::Tls, std::env::var("DVV_TEST_PIN").ok());
-    opts.credentials.username = Some("dvvaudit".into());
+    opts.credentials.username =
+        Some(std::env::var("DVV_TEST_USER").unwrap_or_else(|_| "dvvaudit".into()));
     opts.credentials.password = std::env::var("DVV_TEST_PASSWORD").ok();
     let expected = std::env::var("DVV_TEST_EXPECT").unwrap();
     let (session, mut events) = spawn_session(opts);
@@ -59,6 +61,18 @@ async fn running_vnc_session() {
             "RFB connected and decoded {} framebuffer rectangle(s)",
             rects.len()
         );
+        if let Some(marker) = reconnect_marker {
+            std::fs::write(marker, b"frame").unwrap();
+            events
+                .wait_state(DEFAULT_TIMEOUT, "reconnect", |s| {
+                    matches!(s, vnc_core::SessionState::Reconnecting { .. }).then_some(())
+                })
+                .await;
+            events.wait_connected(DEFAULT_TIMEOUT).await;
+            let (rects, _) = events.wait_framebuffer(DEFAULT_TIMEOUT).await;
+            assert!(!rects.is_empty());
+            println!("The same protected session reconnected and decoded a new framebuffer");
+        }
     } else {
         let reason = events
             .wait(DEFAULT_TIMEOUT, "expected connection rejection", |ev| {

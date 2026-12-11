@@ -107,6 +107,9 @@ pub async fn negotiate_security<S: AsyncRead + AsyncWrite + Unpin>(
 ) -> Result<SecurityProtocol> {
     let selected = negotiate::negotiate(framer, opts, creds.username.as_deref()).await?;
     tracing::debug!(?selected, "the server selected a security protocol");
+    if opts.protected && !selected.wants_credssp() {
+        return Err(RdpError::NlaRefused);
+    }
 
     // MS-RDPBCGR 5.4.5.1 puts the handshake immediately after the Connection
     // Confirm with no RDP framing in between, so anything buffered here is
@@ -272,7 +275,14 @@ pub async fn connect(
     // The handshake wants the whole stream, so the framer is dismantled. Its
     // buffer was checked as empty above, which is why nothing is lost here.
     let (stream, _empty) = framer.into_inner();
-    let upgrade = transport::upgrade_tls(stream, &opts.server_name, pins, opts.legacy_tls).await?;
+    let upgrade = transport::upgrade_tls(
+        stream,
+        &opts.server_name,
+        pins,
+        opts.legacy_tls,
+        opts.protected,
+    )
+    .await?;
     let trust = upgrade.decision.clone();
     // The certificate prompt gates CredSSP, so it happens before the identity
     // is built and long before a credential is encrypted under the server's

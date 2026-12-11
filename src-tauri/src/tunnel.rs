@@ -120,6 +120,7 @@ pub async fn establish(
     // identity, and none of the file-panel settings mean anything to it.
     let mut cfg = SshConfig::new(gateway, username);
     cfg.port = settings.port;
+    cfg.protected = crate::commands::protected_profile(app, profile_id).await?;
     cfg.auth = auth;
 
     let files = app.state::<FilesState>();

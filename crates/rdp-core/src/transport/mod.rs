@@ -104,7 +104,11 @@ pub async fn upgrade_tls(
     server_name: &str,
     pins: &CertPins,
     legacy_tls: bool,
+    protected: bool,
 ) -> Result<TlsUpgrade> {
+    if protected && legacy_tls {
+        return Err(RdpError::Tls("protected RDP forbids legacy TLS".into()));
+    }
     if legacy_tls {
         // Silently ignoring the setting would mean a user who turned it on to
         // reach a Server 2008 R2 host sees the same failure with no clue that
@@ -117,7 +121,11 @@ pub async fn upgrade_tls(
         stream,
         server_name,
         pin,
-        vnc_transport::TlsBackend::Modern,
+        if protected {
+            vnc_transport::TlsBackend::Protected
+        } else {
+            vnc_transport::TlsBackend::Modern
+        },
     )
     .await?)
 }

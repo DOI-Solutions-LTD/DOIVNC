@@ -93,6 +93,7 @@ pub struct SftpSession {
     host: String,
     port: u16,
     username: String,
+    protected: bool,
     conflict: ConflictPolicy,
 }
 
@@ -136,6 +137,7 @@ impl SftpSession {
             host: cfg.ssh.host,
             port: cfg.ssh.port,
             username: cfg.ssh.username,
+            protected: cfg.ssh.protected,
             conflict: cfg.conflict,
         })
     }
@@ -146,6 +148,10 @@ impl SftpSession {
 
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    pub fn protected(&self) -> bool {
+        self.protected
     }
 
     pub fn username(&self) -> &str {
